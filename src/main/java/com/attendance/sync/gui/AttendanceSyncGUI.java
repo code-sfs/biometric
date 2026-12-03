@@ -80,6 +80,7 @@ public class AttendanceSyncGUI extends JFrame {
     private JPasswordField dbPasswordField;
     private JButton configTestDbButton;
     private JLabel configDbTestLabel;
+    private JLabel configDbEngineHintLabel;
 
     // Configuration Panel — schema mapping (dropdowns)
     private JComboBox<String> configDbSelectCombo;
@@ -473,24 +474,24 @@ public class AttendanceSyncGUI extends JFrame {
 
         dbTypeCombo = new JComboBox<>(DbEngine.values());
         dbTypeCombo.setFont(NORMAL_FONT);
+        addConfigRow(section, gbc, "Database type:", dbTypeCombo);
+        configEditableFields.add(dbTypeCombo);
+
+        configDbEngineHintLabel = mutedConfigLabel(" ");
+        gbc.gridx = 1; gbc.gridy++; gbc.gridwidth = 1;
+        section.add(configDbEngineHintLabel, gbc);
+
+        dbHostField = addConfigField(section, gbc, "Server name (Host):", "localhost");
+        dbPortField = addConfigField(section, gbc, "Port:", "1433");
+        dbUsernameField = addConfigField(section, gbc, "Username:", "sa");
+        dbPasswordField = addPasswordField(section, gbc, "Password:");
         dbTypeCombo.addActionListener(e -> {
             if (!configEditMode) {
                 return;
             }
             invalidateConfigDbTest();
-            DbEngine engine = (DbEngine) dbTypeCombo.getSelectedItem();
-            if (engine != null && dbPortField != null
-                    && (dbPortField.getText().isBlank() || isDefaultDbPort(dbPortField.getText()))) {
-                dbPortField.setText(engine.getDefaultPort());
-            }
+            applyConfigEngineDefaults();
         });
-        addConfigRow(section, gbc, "Database type:", dbTypeCombo);
-        configEditableFields.add(dbTypeCombo);
-
-        dbHostField = addConfigField(section, gbc, "Host:", "localhost");
-        dbPortField = addConfigField(section, gbc, "Port:", "1433");
-        dbUsernameField = addConfigField(section, gbc, "Username:", "sa");
-        dbPasswordField = addPasswordField(section, gbc, "Password:");
         listenConfigDoc(dbHostField, this::invalidateConfigDbTest);
         listenConfigDoc(dbPortField, this::invalidateConfigDbTest);
         listenConfigDoc(dbUsernameField, this::invalidateConfigDbTest);
@@ -503,6 +504,7 @@ public class AttendanceSyncGUI extends JFrame {
         section.add(configTestDbButton, gbc);
         gbc.gridy++;
         section.add(configDbTestLabel, gbc);
+        applyConfigEngineDefaults();
         return section;
     }
 
@@ -703,8 +705,24 @@ public class AttendanceSyncGUI extends JFrame {
         });
     }
 
-    private static boolean isDefaultDbPort(String port) {
-        return "1433".equals(port) || "3306".equals(port) || "5432".equals(port);
+    private void applyConfigEngineDefaults() {
+        DbEngine engine = (DbEngine) dbTypeCombo.getSelectedItem();
+        if (engine == null) {
+            return;
+        }
+        if (dbHostField != null && (dbHostField.getText().isBlank()
+                || "localhost".equalsIgnoreCase(dbHostField.getText().trim()))) {
+            dbHostField.setText("localhost");
+        }
+        if (dbPortField != null && DbEngine.isKnownDefaultPort(dbPortField.getText())) {
+            dbPortField.setText(engine.getDefaultPort());
+        }
+        if (dbUsernameField != null && DbEngine.isKnownDefaultUsername(dbUsernameField.getText())) {
+            dbUsernameField.setText(engine.getDefaultUsername());
+        }
+        if (configDbEngineHintLabel != null) {
+            configDbEngineHintLabel.setText(engine.getConnectionHint());
+        }
     }
 
     private void setConfigEditMode(boolean editing) {
@@ -1819,22 +1837,22 @@ public class AttendanceSyncGUI extends JFrame {
         }
 
         final DatabaseConfig server = configServerFromFields();
-        SwingWorker<Boolean, Void> worker = new SwingWorker<>() {
+        SwingWorker<String, Void> worker = new SwingWorker<>() {
             @Override
-            protected Boolean doInBackground() {
+            protected String doInBackground() {
                 try {
-                    return DatabaseConnectionFactory.testServerConnection(server);
+                    boolean ok = DatabaseConnectionFactory.testServerConnection(server);
+                    return ok ? "OK" : "Could not connect — check host, port, username, and password.";
                 } catch (Exception e) {
-                    appendLog("❌ Database connection failed: " + e.getMessage());
-                    return false;
+                    return DatabaseConnectionFactory.shortConnectionFailure(e);
                 }
             }
 
             @Override
             protected void done() {
                 try {
-                    boolean success = get();
-                    if (success) {
+                    String result = get();
+                    if ("OK".equals(result)) {
                         configDbTestOk = configEditMode;
                         appendLog("✅ Database connection successful!");
                         if (configDbTestLabel != null) {
@@ -1843,28 +1861,25 @@ public class AttendanceSyncGUI extends JFrame {
                         }
                         if (configEditMode) {
                             refreshConfigDatabasesAsync();
-                        } else {
-                            AppTheme.showMessage(AttendanceSyncGUI.this,
-                                    "Database connection successful!", "Test Result",
-                                    JOptionPane.INFORMATION_MESSAGE);
                         }
                     } else {
                         configDbTestOk = false;
-                        appendLog("❌ Database connection failed!");
+                        String msg = result != null && !result.isBlank()
+                                ? result
+                                : "Could not connect — check host, port, username, and password.";
+                        appendLog("❌ " + msg);
                         if (configDbTestLabel != null) {
                             configDbTestLabel.setForeground(AppTheme.DANGER);
-                            configDbTestLabel.setText("Could not connect. Check server details.");
+                            configDbTestLabel.setText(msg);
                         }
-                        AppTheme.showMessage(AttendanceSyncGUI.this,
-                                "Database connection failed!", "Test Result",
-                                JOptionPane.ERROR_MESSAGE);
                     }
                 } catch (Exception e) {
                     configDbTestOk = false;
-                    appendLog("❌ Database test error: " + e.getMessage());
+                    String msg = DatabaseConnectionFactory.shortConnectionFailure(e);
+                    appendLog("❌ " + msg);
                     if (configDbTestLabel != null) {
                         configDbTestLabel.setForeground(AppTheme.DANGER);
-                        configDbTestLabel.setText("Could not connect. Check server details.");
+                        configDbTestLabel.setText(msg);
                     }
                 }
                 refreshConfigUpdateEnabled();

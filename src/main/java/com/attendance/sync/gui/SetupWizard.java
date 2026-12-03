@@ -56,6 +56,7 @@ public class SetupWizard extends JDialog {
     private JTextField dbPortField;
     private JTextField dbUserField;
     private JPasswordField dbPassField;
+    private JLabel dbEngineHintLabel;
     private JLabel dbTestLabel;
     private boolean serverConnected;
     private boolean schemaPreviewOk;
@@ -201,20 +202,18 @@ public class SetupWizard extends JDialog {
         g.gridwidth = 1;
 
         dbTypeCombo = new JComboBox<>(DbEngine.values());
-        dbTypeCombo.addActionListener(e -> {
-            invalidateDbTest();
-            DbEngine engine = (DbEngine) dbTypeCombo.getSelectedItem();
-            if (engine != null && dbPortField != null && (dbPortField.getText().isBlank()
-                    || isDefaultPort(dbPortField.getText()))) {
-                dbPortField.setText(engine.getDefaultPort());
-            }
-        });
         dbHostField = new JTextField(24);
         dbPortField = new JTextField(8);
         dbUserField = new JTextField(24);
         dbPassField = new JPasswordField(24);
+        dbEngineHintLabel = AppTheme.subtitleLabel(" ");
         dbTestLabel = new JLabel(" ");
         dbTestLabel.setForeground(AppTheme.MUTED);
+
+        dbTypeCombo.addActionListener(e -> {
+            invalidateDbTest();
+            applyEngineConnectionDefaults();
+        });
 
         dbHostField.getDocument().addDocumentListener(simpleDoc(this::invalidateDbTest));
         dbPortField.getDocument().addDocumentListener(simpleDoc(this::invalidateDbTest));
@@ -223,10 +222,15 @@ public class SetupWizard extends JDialog {
 
         int row = 2;
         row = addField(card, g, row, "Database type", dbTypeCombo);
-        row = addField(card, g, row, "Host", dbHostField);
+        g.gridx = 1;
+        g.gridy = row++;
+        g.fill = GridBagConstraints.HORIZONTAL;
+        card.add(dbEngineHintLabel, g);
+        row = addField(card, g, row, "Server name (Host)", dbHostField);
         row = addField(card, g, row, "Port", dbPortField);
         row = addField(card, g, row, "Username", dbUserField);
         row = addField(card, g, row, "Password", dbPassField);
+        applyEngineConnectionDefaults();
 
         JButton testBtn = AppTheme.secondaryButton("Test connection");
         testBtn.addActionListener(e -> testDatabase());
@@ -1014,6 +1018,26 @@ public class SetupWizard extends JDialog {
         }
     }
 
+    private void applyEngineConnectionDefaults() {
+        DbEngine engine = (DbEngine) dbTypeCombo.getSelectedItem();
+        if (engine == null) {
+            return;
+        }
+        if (dbHostField != null && (dbHostField.getText().isBlank()
+                || "localhost".equalsIgnoreCase(dbHostField.getText().trim()))) {
+            dbHostField.setText("localhost");
+        }
+        if (dbPortField != null && DbEngine.isKnownDefaultPort(dbPortField.getText())) {
+            dbPortField.setText(engine.getDefaultPort());
+        }
+        if (dbUserField != null && DbEngine.isKnownDefaultUsername(dbUserField.getText())) {
+            dbUserField.setText(engine.getDefaultUsername());
+        }
+        if (dbEngineHintLabel != null) {
+            dbEngineHintLabel.setText(engine.getConnectionHint());
+        }
+    }
+
     private void testDatabase() {
         applyFieldsToProps();
         serverConnected = false;
@@ -1026,9 +1050,9 @@ public class SetupWizard extends JDialog {
             protected String doInBackground() {
                 try {
                     boolean ok = DatabaseConnectionFactory.testServerConnection(server);
-                    return ok ? "OK" : "FAILED";
+                    return ok ? "OK" : "Could not connect — check host, port, username, and password.";
                 } catch (Exception ex) {
-                    return ex.getMessage() == null ? "FAILED" : ex.getMessage();
+                    return DatabaseConnectionFactory.shortConnectionFailure(ex);
                 }
             }
 
@@ -1043,12 +1067,14 @@ public class SetupWizard extends JDialog {
                     } else {
                         serverConnected = false;
                         dbTestLabel.setForeground(AppTheme.DANGER);
-                        dbTestLabel.setText("Could not connect. Check server details and try again.");
+                        dbTestLabel.setText(result != null && !result.isBlank()
+                                ? result
+                                : "Could not connect — check host, port, username, and password.");
                     }
                 } catch (Exception e) {
                     serverConnected = false;
                     dbTestLabel.setForeground(AppTheme.DANGER);
-                    dbTestLabel.setText("Could not connect. Check server details and try again.");
+                    dbTestLabel.setText(DatabaseConnectionFactory.shortConnectionFailure(e));
                 }
                 updateContinueEnabled();
             }
@@ -1189,10 +1215,6 @@ public class SetupWizard extends JDialog {
             }
         };
         worker.execute();
-    }
-
-    private static boolean isDefaultPort(String port) {
-        return "1433".equals(port) || "3306".equals(port) || "5432".equals(port);
     }
 
     private static GridBagConstraints gbc() {
