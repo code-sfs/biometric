@@ -43,7 +43,7 @@ build/                       # Generated (mostly gitignored)
     ├── AttendanceSync-linux.tar.gz
     ├── windows/                         # On Windows host: full app-image
     │                                    # On Linux host: build kit (package.bat)
-    └── AttendanceSync-windows.zip       # After finishing package on Windows
+    └── AttendanceSync-windows.zip       # Windows kit (from Linux) or full app zip (from Windows)
 ```
 
 ---
@@ -99,7 +99,7 @@ Install binutils on Ubuntu: `sudo apt-get install -y binutils`
 ./build.sh            # On Linux: linux package + windows build kit
 ```
 
-**Windows from Linux:** `./build.sh windows` (or `both`) writes `build/dist/windows/` with the fat JAR + `package.bat`. Copy that folder to a Windows PC with JDK 17 and run `package.bat` to produce `AttendanceSync-windows.zip` for schools.
+**Windows from Linux:** `./build.sh windows` (or `both`) writes `build/dist/windows/` and `AttendanceSync-windows.zip` (fat JAR + `package.bat`). On a Windows PC with JDK 17, unzip and run `package.bat` to produce the school app-image.
 
 ### What the script does
 
