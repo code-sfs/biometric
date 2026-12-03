@@ -4,6 +4,7 @@
 
 /build/dist/*
 !/build/dist/AttendanceSync-windows.zip
+!/build/dist/AttendanceSync-windows-build-kit.zip
 !/build/dist/AttendanceSync-linux.tar.gz
 
 /lib/

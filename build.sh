@@ -218,11 +218,11 @@ EOF
   (
     cd "$DIST_DIR"
     if command -v zip >/dev/null 2>&1; then
-      zip -qr "$DIST_DIR/AttendanceSync-windows.zip" windows
-      echo "    -> $DIST_DIR/AttendanceSync-windows.zip"
+      zip -qr "$DIST_DIR/AttendanceSync-windows-build-kit.zip" windows
+      echo "    -> $DIST_DIR/AttendanceSync-windows-build-kit.zip"
     else
-      tar -czf "$DIST_DIR/AttendanceSync-windows.tar.gz" windows
-      echo "    -> $DIST_DIR/AttendanceSync-windows.tar.gz"
+      tar -czf "$DIST_DIR/AttendanceSync-windows-build-kit.tar.gz" windows
+      echo "    -> $DIST_DIR/AttendanceSync-windows-build-kit.tar.gz"
     fi
   )
   echo "    -> $dest_parent/  (run package.bat on Windows to finish)"
