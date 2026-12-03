@@ -1,0 +1,17 @@
+# Build outputs — ignore everything under build/, then allow archive deliverables only
+/build/*
+!/build/dist/
+
+/build/dist/*
+!/build/dist/AttendanceSync-windows.zip
+!/build/dist/AttendanceSync-linux.tar.gz
+
+/lib/
+/logs/
+
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.class
+*.log
