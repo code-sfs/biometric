@@ -49,9 +49,8 @@ public enum DbEngine {
     /** Short setup tip shown in the UI when this engine is selected. */
     public String getConnectionHint() {
         return switch (this) {
-            case SQLSERVER -> "Usually localhost + port 1433. "
-                    + "For SQL Express named instance use HOST\\SQLEXPRESS (same as in SSMS). "
-                    + "Needs SQL login (sa), Mixed Mode.";
+            case SQLSERVER -> "If sqlcmd works with localhost\\SQLEXPRESS, use that Host here (not the computer name). "
+                    + "Needs SQL login (sa). Express needs SQL Server Browser or the real TCP port.";
             case MYSQL -> "Defaults: host=localhost, port=3306, user=root. "
                     + "Use the MySQL/MariaDB server password for that user.";
             case POSTGRESQL -> "Defaults: host=localhost, port=5432, user=postgres. "

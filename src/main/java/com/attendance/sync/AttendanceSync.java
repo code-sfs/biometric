@@ -387,12 +387,8 @@ public class AttendanceSync implements Runnable {
         }
 
         String formattedDateTime = new SimpleDateFormat(Constants.OUTPUT_DATE_FORMAT).format(dateObject);
-        String formattedCardNo;
-        try {
-            formattedCardNo = String.format(Constants.CARD_NUMBER_FORMAT, Integer.parseInt(cardNo.trim()));
-        } catch (NumberFormatException e) {
-            formattedCardNo = cardNo;
-        }
+        // Send biomatric_code exactly as stored in DB (no leading-zero padding)
+        String formattedCardNo = cardNo == null ? "" : cardNo.trim();
 
         // school_code is required in attendancedata (academic session) and also on the query string
         JSONObject record = new JSONObject();

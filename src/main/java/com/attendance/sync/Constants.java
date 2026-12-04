@@ -7,7 +7,6 @@ public final class Constants {
 
     public static final String INPUT_DATE_FORMAT = "yyyy-MM-dd HH:mm:ss";
     public static final String OUTPUT_DATE_FORMAT = "dd-MM-yyyy HH:mm:ss";
-    public static final String CARD_NUMBER_FORMAT = "%08d";
 
     public static final String LOG_CONFIG_LOADED = "Configuration loaded successfully";
     public static final String LOG_SCHOOL_PREFIX = "School: ";
