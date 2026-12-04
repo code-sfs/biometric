@@ -9,6 +9,7 @@ import com.attendance.sync.db.DatabaseSchemaAdmin;
 import com.attendance.sync.db.DatabaseSchemaAdmin.ColumnRole;
 import com.attendance.sync.db.DatabaseSchemaAdmin.ColumnSpec;
 import com.attendance.sync.db.DbEngine;
+import com.attendance.sync.db.SqlServerTcpHelper;
 import com.attendance.sync.gui.theme.AppTheme;
 import com.attendance.sync.gui.theme.Branding;
 
@@ -1045,41 +1046,101 @@ public class SetupWizard extends JDialog {
         dbTestLabel.setForeground(AppTheme.MUTED);
         dbTestLabel.setText("Testing...");
         DatabaseConfig server = serverConfigFromFields();
-        SwingWorker<String, Void> worker = new SwingWorker<>() {
+        SwingWorker<SqlServerTcpHelper.Diagnosis, Void> worker = new SwingWorker<>() {
             @Override
-            protected String doInBackground() {
+            protected SqlServerTcpHelper.Diagnosis doInBackground() {
                 try {
                     boolean ok = DatabaseConnectionFactory.testServerConnection(server);
-                    return ok ? "OK" : "Could not connect — check host, port, username, and password.";
+                    if (ok) {
+                        return null;
+                    }
+                    return SqlServerTcpHelper.diagnose(server,
+                            new Exception("Connection check failed"));
                 } catch (Exception ex) {
-                    return DatabaseConnectionFactory.shortConnectionFailure(ex);
+                    return SqlServerTcpHelper.diagnose(server, ex);
                 }
             }
 
             @Override
             protected void done() {
                 try {
-                    String result = get();
-                    if ("OK".equals(result)) {
+                    SqlServerTcpHelper.Diagnosis diagnosis = get();
+                    if (diagnosis == null) {
                         serverConnected = true;
                         dbTestLabel.setForeground(AppTheme.SUCCESS);
                         dbTestLabel.setText("Connected successfully — continue to choose a database");
                     } else {
                         serverConnected = false;
                         dbTestLabel.setForeground(AppTheme.DANGER);
-                        dbTestLabel.setText(result != null && !result.isBlank()
-                                ? result
-                                : "Could not connect — check host, port, username, and password.");
+                        dbTestLabel.setText(diagnosis.shortLabel);
+                        offerSqlServerFix(server, diagnosis);
                     }
                 } catch (Exception e) {
                     serverConnected = false;
+                    SqlServerTcpHelper.Diagnosis diagnosis = SqlServerTcpHelper.diagnose(server, e);
                     dbTestLabel.setForeground(AppTheme.DANGER);
-                    dbTestLabel.setText(DatabaseConnectionFactory.shortConnectionFailure(e));
+                    dbTestLabel.setText(diagnosis.shortLabel);
+                    offerSqlServerFix(server, diagnosis);
                 }
                 updateContinueEnabled();
             }
         };
         worker.execute();
+    }
+
+    private void offerSqlServerFix(DatabaseConfig server, SqlServerTcpHelper.Diagnosis diagnosis) {
+        if (diagnosis == null) {
+            return;
+        }
+        if (!diagnosis.canOfferAutoFix) {
+            AppTheme.showMessage(this, diagnosis.detail, "Database connection failed",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        String[] options = {"Enable TCP on port 1433", "Close"};
+        int choice = JOptionPane.showOptionDialog(
+                this,
+                diagnosis.detail,
+                "SQL Server TCP required",
+                JOptionPane.DEFAULT_OPTION,
+                JOptionPane.WARNING_MESSAGE,
+                null,
+                options,
+                options[0]);
+        if (choice != 0) {
+            return;
+        }
+        dbTestLabel.setText("Enabling TCP/IP (Administrator required)...");
+        SwingWorker<SqlServerTcpHelper.FixResult, Void> fixer = new SwingWorker<>() {
+            @Override
+            protected SqlServerTcpHelper.FixResult doInBackground() {
+                return SqlServerTcpHelper.enableTcpPort1433(diagnosis.instanceName);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    SqlServerTcpHelper.FixResult result = get();
+                    AppTheme.showMessage(SetupWizard.this, result.message,
+                            result.success ? "TCP enabled" : "Could not enable TCP",
+                            result.success ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.ERROR_MESSAGE);
+                    if (result.success) {
+                        dbHostField.setText("localhost");
+                        dbPortField.setText("1433");
+                        dbTestLabel.setForeground(AppTheme.MUTED);
+                        dbTestLabel.setText("TCP updated — click Test connection again.");
+                        invalidateDbTest();
+                    } else {
+                        dbTestLabel.setForeground(AppTheme.DANGER);
+                        dbTestLabel.setText(diagnosis.shortLabel);
+                    }
+                } catch (Exception e) {
+                    dbTestLabel.setForeground(AppTheme.DANGER);
+                    dbTestLabel.setText(diagnosis.shortLabel);
+                }
+            }
+        };
+        fixer.execute();
     }
 
     private void previewSchema() {

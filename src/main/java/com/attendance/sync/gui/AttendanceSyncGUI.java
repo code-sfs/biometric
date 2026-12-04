@@ -11,6 +11,7 @@ import com.attendance.sync.db.DatabaseSchemaAdmin;
 import com.attendance.sync.db.DatabaseSchemaAdmin.ColumnRole;
 import com.attendance.sync.db.DatabaseSchemaAdmin.ColumnSpec;
 import com.attendance.sync.db.DbEngine;
+import com.attendance.sync.db.SqlServerTcpHelper;
 import com.attendance.sync.gui.theme.AppTheme;
 import com.attendance.sync.gui.theme.Branding;
 
@@ -1837,22 +1838,25 @@ public class AttendanceSyncGUI extends JFrame {
         }
 
         final DatabaseConfig server = configServerFromFields();
-        SwingWorker<String, Void> worker = new SwingWorker<>() {
+        SwingWorker<SqlServerTcpHelper.Diagnosis, Void> worker = new SwingWorker<>() {
             @Override
-            protected String doInBackground() {
+            protected SqlServerTcpHelper.Diagnosis doInBackground() {
                 try {
                     boolean ok = DatabaseConnectionFactory.testServerConnection(server);
-                    return ok ? "OK" : "Could not connect — check host, port, username, and password.";
+                    if (ok) {
+                        return null;
+                    }
+                    return SqlServerTcpHelper.diagnose(server, new Exception("Connection check failed"));
                 } catch (Exception e) {
-                    return DatabaseConnectionFactory.shortConnectionFailure(e);
+                    return SqlServerTcpHelper.diagnose(server, e);
                 }
             }
 
             @Override
             protected void done() {
                 try {
-                    String result = get();
-                    if ("OK".equals(result)) {
+                    SqlServerTcpHelper.Diagnosis diagnosis = get();
+                    if (diagnosis == null) {
                         configDbTestOk = configEditMode;
                         appendLog("✅ Database connection successful!");
                         if (configDbTestLabel != null) {
@@ -1864,29 +1868,89 @@ public class AttendanceSyncGUI extends JFrame {
                         }
                     } else {
                         configDbTestOk = false;
-                        String msg = result != null && !result.isBlank()
-                                ? result
-                                : "Could not connect — check host, port, username, and password.";
-                        appendLog("❌ " + msg);
+                        appendLog("❌ " + diagnosis.shortLabel);
                         if (configDbTestLabel != null) {
                             configDbTestLabel.setForeground(AppTheme.DANGER);
-                            configDbTestLabel.setText(msg);
+                            configDbTestLabel.setText(diagnosis.shortLabel);
                         }
+                        offerSqlServerTcpFix(server, diagnosis);
                     }
                 } catch (Exception e) {
                     configDbTestOk = false;
-                    String msg = DatabaseConnectionFactory.shortConnectionFailure(e);
-                    appendLog("❌ " + msg);
+                    SqlServerTcpHelper.Diagnosis diagnosis = SqlServerTcpHelper.diagnose(server, e);
+                    appendLog("❌ " + diagnosis.shortLabel);
                     if (configDbTestLabel != null) {
                         configDbTestLabel.setForeground(AppTheme.DANGER);
-                        configDbTestLabel.setText(msg);
+                        configDbTestLabel.setText(diagnosis.shortLabel);
                     }
+                    offerSqlServerTcpFix(server, diagnosis);
                 }
                 refreshConfigUpdateEnabled();
             }
         };
 
         worker.execute();
+    }
+
+    private void offerSqlServerTcpFix(DatabaseConfig server, SqlServerTcpHelper.Diagnosis diagnosis) {
+        if (diagnosis == null) {
+            return;
+        }
+        if (!diagnosis.canOfferAutoFix) {
+            AppTheme.showMessage(this, diagnosis.detail, "Database connection failed",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        String[] options = {"Enable TCP on port 1433", "Close"};
+        int choice = JOptionPane.showOptionDialog(
+                this,
+                diagnosis.detail,
+                "SQL Server TCP required",
+                JOptionPane.DEFAULT_OPTION,
+                JOptionPane.WARNING_MESSAGE,
+                null,
+                options,
+                options[0]);
+        if (choice != 0) {
+            return;
+        }
+        if (configDbTestLabel != null) {
+            configDbTestLabel.setText("Enabling TCP/IP (Administrator required)...");
+        }
+        SwingWorker<SqlServerTcpHelper.FixResult, Void> fixer = new SwingWorker<>() {
+            @Override
+            protected SqlServerTcpHelper.FixResult doInBackground() {
+                return SqlServerTcpHelper.enableTcpPort1433(diagnosis.instanceName);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    SqlServerTcpHelper.FixResult result = get();
+                    appendLog(result.success ? "✅ " + result.message.replace('\n', ' ')
+                            : "❌ " + result.message.replace('\n', ' '));
+                    AppTheme.showMessage(AttendanceSyncGUI.this, result.message,
+                            result.success ? "TCP enabled" : "Could not enable TCP",
+                            result.success ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.ERROR_MESSAGE);
+                    if (result.success) {
+                        if (dbHostField != null) {
+                            dbHostField.setText("localhost");
+                        }
+                        if (dbPortField != null) {
+                            dbPortField.setText("1433");
+                        }
+                        if (configDbTestLabel != null) {
+                            configDbTestLabel.setForeground(AppTheme.MUTED);
+                            configDbTestLabel.setText("TCP updated — click Test connection again.");
+                        }
+                        invalidateConfigDbTest();
+                    }
+                } catch (Exception e) {
+                    appendLog("❌ TCP fix failed: " + e.getMessage());
+                }
+            }
+        };
+        fixer.execute();
     }
 
     private void testApiConnection() {
